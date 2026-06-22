@@ -1,102 +1,178 @@
-const gameboard = (() => {
-  const board = ["", "", "", "", "", "", "", "", ""];
-  const getBoard = () => board;
-  const setBoard = (index, symbol) => {
-    if (board[index] === "") {
-      board[index] = symbol;
+class GameBoard {
+  // Private instance field to prevent direct external manipulation of the board state
+  #board = ["", "", "", "", "", "", "", "", ""];
+
+  getBoard() {
+    // Return a copy to keep the original state encapsulated
+    return [...this.#board];
+  }
+
+  setBoard(index, symbol) {
+    if (this.#board[index] === "") {
+      this.#board[index] = symbol;
       return true;
     }
     return false;
-  };
-  const resetBoard = () => {
-    for (let i = 0; i < board.length; i++) {
-      board[i] = "";
+  }
+
+  resetBoard() {
+    this.#board.fill("");
+  }
+}
+
+class Player {
+  // Private instance fields
+  #name;
+  #symbol;
+
+  constructor(name, symbol) {
+    this.#name = name;
+    this.#symbol = symbol;
+  }
+
+  // Getters to safely expose private fields as read-only properties
+  get name() {
+    return this.#name;
+  }
+
+  get symbol() {
+    return this.#symbol;
+  }
+}
+
+class GameController {
+  // Static private field holding the single instance of this class
+  static #instance = null;
+
+  // Private instance fields for tracking game state
+  #gameboard;
+  #player1 = null;
+  #player2 = null;
+  #currentPlayer = null;
+  #gameActive = false;
+  #gameStarted = false;
+
+  // Static private fields for DOM elements (shared across the class)
+  static #player1NameInput = document.getElementById("player1-name");
+  static #player1SymbolInput = document.getElementById("player1-symbol");
+  static #player2NameInput = document.getElementById("player2-name");
+  static #player2SymbolInput = document.getElementById("player2-symbol");
+  static #statusDisplay = document.getElementById("status");
+
+  // Constructor enforcing the Singleton pattern
+  constructor() {
+    if (GameController.#instance) {
+      return GameController.#instance;
     }
-  };
-  return { getBoard, setBoard, resetBoard };
-})();
 
-const playerFactory = (name, symbol) => {
-  return { name, symbol };
-};
+    this.#gameboard = new GameBoard();
+    this.#init();
 
-const gameController = (function () {
-  const player1NameInput = document.getElementById("player1-name");
-  const player1SymbolInput = document.getElementById("player1-symbol");
-  const player2NameInput = document.getElementById("player2-name");
-  const player2SymbolInput = document.getElementById("player2-symbol");
-  const statusDisplay = document.getElementById("status");
+    GameController.#instance = this;
+  }
 
-  let player1 = playerFactory("Player 1", "X");
-  let player2 = playerFactory("Player 2", "O");
-  let currentPlayer = player1;
-  let gameActive = false;
-  let gameStarted = false;
+  // Static public method to retrieve the single instance
+  static getInstance() {
+    if (!GameController.#instance) {
+      GameController.#instance = new GameController();
+    }
+    return GameController.#instance;
+  }
 
-  const updateStatus = (message) => {
-    statusDisplay.textContent = message;
-  };
+  // Private method: setup event listeners and start UI state
+  #init() {
+    this.#updateStatus("Enter player names and symbols, then start the game.");
 
-  const updateCurrentPlayerInfo = () => {
-    updateStatus(`${currentPlayer.name}'s turn (${currentPlayer.symbol})`);
-  };
-
-  const renderBoard = () => {
-    document.querySelectorAll(".cell").forEach((cell, index) => {
-      cell.textContent = gameboard.getBoard()[index];
+    document.getElementById("start").addEventListener("click", () => {
+      this.#startGame();
     });
-  };
 
-  const normalizeSymbol = (symbol) => symbol.trim().slice(0, 1).toUpperCase();
+    document.querySelectorAll(".cell").forEach((cell, index) => {
+      cell.addEventListener("click", () => {
+        this.#makeMove(index);
+        this.#renderBoard();
+      });
+    });
 
-  const getPlayersFromInputs = () => {
-    const firstName = player1NameInput.value.trim() || "Player 1";
-    const secondName = player2NameInput.value.trim() || "Player 2";
-    const firstSymbol = normalizeSymbol(player1SymbolInput.value) || "X";
-    const secondSymbol = normalizeSymbol(player2SymbolInput.value) || "O";
+    document.getElementById("reset").addEventListener("click", () => {
+      this.#resetGame();
+    });
+  }
+
+  // Private method: updates status bar message
+  #updateStatus(message) {
+    GameController.#statusDisplay.textContent = message;
+  }
+
+  // Private method: updates whose turn it is
+  #updateCurrentPlayerInfo() {
+    this.#updateStatus(`${this.#currentPlayer.name}'s turn (${this.#currentPlayer.symbol})`);
+  }
+
+  // Private method: syncs DOM cells with board state
+  #renderBoard() {
+    const boardState = this.#gameboard.getBoard();
+    document.querySelectorAll(".cell").forEach((cell, index) => {
+      cell.textContent = boardState[index];
+    });
+  }
+
+  // Private method: normalizes symbol input
+  #normalizeSymbol(symbol) {
+    return symbol.trim().slice(0, 1).toUpperCase();
+  }
+
+  // Private method: gets and validates players from input forms
+  #getPlayersFromInputs() {
+    const firstName = GameController.#player1NameInput.value.trim() || "Player 1";
+    const secondName = GameController.#player2NameInput.value.trim() || "Player 2";
+    const firstSymbol = this.#normalizeSymbol(GameController.#player1SymbolInput.value) || "X";
+    const secondSymbol = this.#normalizeSymbol(GameController.#player2SymbolInput.value) || "O";
 
     if (firstSymbol === secondSymbol) {
-      updateStatus("Players need different symbols.");
+      this.#updateStatus("Players need different symbols.");
       return null;
     }
 
     return {
-      player1: playerFactory(firstName, firstSymbol),
-      player2: playerFactory(secondName, secondSymbol),
+      player1: new Player(firstName, firstSymbol),
+      player2: new Player(secondName, secondSymbol),
     };
-  };
+  }
 
-  const startGame = () => {
-    const players = getPlayersFromInputs();
+  // Private method: transitions UI and configures the active game state
+  #startGame() {
+    const players = this.#getPlayersFromInputs();
 
     if (!players) return;
 
-    player1 = players.player1;
-    player2 = players.player2;
-    currentPlayer = player1;
-    gameActive = true;
-    gameStarted = true;
-    togglePlayArea();
-    gameboard.resetBoard();
-    resetColors();
-    renderBoard();
-    updateCurrentPlayerInfo();
-  };
+    this.#player1 = players.player1;
+    this.#player2 = players.player2;
+    this.#currentPlayer = this.#player1;
+    this.#gameActive = true;
+    this.#gameStarted = true;
+    this.#togglePlayArea();
+    this.#gameboard.resetBoard();
+    this.#resetColors();
+    this.#renderBoard();
+    this.#updateCurrentPlayerInfo();
+  }
 
-  updateStatus("Enter player names and symbols, then start the game.");
-
-  const togglePlayArea = () => {
+  // Private method: switches interface display views
+  #togglePlayArea() {
     document.getElementById("gamearea").style.display = "flex";
     document.getElementById("playerinfo").style.display = "none";
-  };
+  }
 
-  const switchPlayer = () => {
-    currentPlayer = currentPlayer === player1 ? player2 : player1;
-    if (gameActive) updateCurrentPlayerInfo();
-  };
+  // Private method: toggles current active player
+  #switchPlayer() {
+    this.#currentPlayer = this.#currentPlayer === this.#player1 ? this.#player2 : this.#player1;
+    if (this.#gameActive) this.#updateCurrentPlayerInfo();
+  }
 
-  const checkWin = () => {
-    const board = gameboard.getBoard();
+  // Private method: checks for win patterns
+  #checkWin() {
+    const board = this.#gameboard.getBoard();
     const winConditions = [
       [0, 1, 2],
       [3, 4, 5],
@@ -107,86 +183,78 @@ const gameController = (function () {
       [0, 4, 8],
       [2, 4, 6],
     ];
-    const symbol = currentPlayer.symbol;
+    const symbol = this.#currentPlayer.symbol;
     const didWin = winConditions.some((condition) =>
-      condition.every((tile) => board[tile] === symbol),
+      condition.every((tile) => board[tile] === symbol)
     );
     const tiles = winConditions.find((condition) =>
-      condition.every((tile) => board[tile] === symbol),
+      condition.every((tile) => board[tile] === symbol)
     );
 
     return { didWin, tiles };
-  };
+  }
 
-  const checkDraw = () => {
-    return gameboard.getBoard().every((cell) => cell !== "");
-  };
+  // Private method: checks for full board status
+  #checkDraw() {
+    return this.#gameboard.getBoard().every((cell) => cell !== "");
+  }
 
-  const makeMove = (index) => {
-    if (!gameStarted || !gameActive) return;
+  // Private method: executes a turn placement
+  #makeMove(index) {
+    if (!this.#gameStarted || !this.#gameActive) return;
 
-    if (gameboard.setBoard(index, currentPlayer.symbol)) {
-      const { didWin, tiles } = checkWin();
+    if (this.#gameboard.setBoard(index, this.#currentPlayer.symbol)) {
+      const { didWin, tiles } = this.#checkWin();
 
       if (didWin) {
-        updateStatus(`${currentPlayer.name} wins!`);
-        gameActive = false;
-        colorWin(tiles);
-      } else if (checkDraw()) {
-        updateStatus("It's a draw!");
-        gameActive = false;
-        colorDraw();
+        this.#updateStatus(`${this.#currentPlayer.name} wins!`);
+        this.#gameActive = false;
+        this.#colorWin(tiles);
+      } else if (this.#checkDraw()) {
+        this.#updateStatus("It's a draw!");
+        this.#gameActive = false;
+        this.#colorDraw();
       } else {
-        switchPlayer();
+        this.#switchPlayer();
       }
     }
-  };
+  }
 
-  const resetGame = () => {
-    gameboard.resetBoard();
-    currentPlayer = player1;
-    gameActive = true;
-    gameStarted = true;
-    renderBoard();
-    resetColors();
-    updateCurrentPlayerInfo();
-  };
+  // Private method: restarts matching state
+  #resetGame() {
+    this.#gameboard.resetBoard();
+    this.#currentPlayer = this.#player1;
+    this.#gameActive = true;
+    this.#gameStarted = true;
+    this.#renderBoard();
+    this.#resetColors();
+    this.#updateCurrentPlayerInfo();
+  }
 
-  const colorWin = (tiles) => {
+  // Private method: colors winning cells green
+  #colorWin(tiles) {
     const cells = document.querySelectorAll(".cell");
     tiles.forEach((tile) => {
       cells[tile].style.backgroundColor = "#6aaa64";
     });
-  };
+  }
 
-  const resetColors = () => {
+  // Private method: resets cell background colors
+  #resetColors() {
     const cells = document.querySelectorAll(".cell");
     cells.forEach((cell) => {
       cell.style.backgroundColor = "";
     });
-  };
+  }
 
-  const colorDraw = () => {
+  // Private method: colors board cells light yellow on draw
+  #colorDraw() {
     const cells = document.querySelectorAll(".cell");
     cells.forEach((cell) => {
       cell.style.backgroundColor = "lightyellow";
     });
-  };
+  }
+}
 
-  return { makeMove, resetGame, startGame, renderBoard };
-})();
-
-document.getElementById("start").addEventListener("click", () => {
-  gameController.startGame();
-});
-
-document.querySelectorAll(".cell").forEach((cell, index) => {
-  cell.addEventListener("click", () => {
-    gameController.makeMove(index);
-    gameController.renderBoard();
-  });
-});
-
-document.getElementById("reset").addEventListener("click", () => {
-  gameController.resetGame();
-});
+// Instantiate/Retrieve Singleton Controller
+GameController.getInstance();
